@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      all-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pip"
+    directory: ["/services/tasks-api", "/services/title-normalizer"]
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
