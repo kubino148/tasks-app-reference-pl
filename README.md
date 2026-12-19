@@ -91,8 +91,6 @@ Dwóch ustawień nie ma w pliku. Ustaw je we własnym repo:
 - Settings > Pages > Source: GitHub Actions (repo musi być publiczne).
 - Settings > Environments > github-pages > Deployment branches and tags: dodaj regułę `refs/pull/*/merge`. Bez niej job `deploy` scalonego pull requesta zostanie odrzucony z komunikatem: Branch "refs/pull/N/merge" is not allowed to deploy to github-pages due to environment protection rules.
 
-Jeśli nie było cię na tym spotkaniu: zastąp `.github/workflows/ci.yml` plikiem z tego repo, usuń `.github/workflows/ci_livecode.yml`, jeśli go masz, i ustaw dwa ustawienia powyżej. Nic z tego nie jest pracą domową.
-
 Dokumentacja: [Using custom workflows with GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages), [events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 
 Zadania:
@@ -105,8 +103,6 @@ Zadania:
 
 Dockerfile opisuje obraz: obraz bazowy plus kroki, które dodają twój serwis. Budujesz obraz, uruchamiasz go jako kontener i docierasz do niego przez port.
 
-Jeśli nie było cię na tym spotkaniu: skopiuj te cztery pliki z tego repo do swojego, każdy w całości: `services/tasks-api/Dockerfile`, `services/tasks-api/.dockerignore`, `services/title-normalizer/Dockerfile`, `services/title-normalizer/.dockerignore`. Nie ma ustawień do zmiany, a `ci.yml` się nie zmienia. Nic z tego nie jest pracą domową.
-
 Dokumentacja: [Dockerfile reference](https://docs.docker.com/reference/dockerfile/), [Building best practices](https://docs.docker.com/build/building/best-practices/), [Forwarding ports in your codespace](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
 
 Zadania:
@@ -116,10 +112,42 @@ Zadania:
 3. Plik `.dockerignore` dla każdego serwisu.
 4. Uruchom kontener jako użytkownik, który nie jest rootem.
 
+### Spotkanie 5: Docker Compose i publikowanie obrazów
+
+Plik `compose.yaml` opisuje kilka serwisów i uruchamia je jednym poleceniem. Nazwa każdego serwisu jest nazwą hosta w sieci, którą tworzy Compose. Job `build_images` buduje oba obrazy przy każdym przebiegu, a job może opublikować obraz w rejestrze (`ghcr.io`) tokenem przebiegu.
+
+W Codespace ruch między kontenerami w sieci Compose jest domyślnie odrzucany: polecenie jest w sekcji „Firewall w Codespaces” i działa tylko w tym Codespace.
+
+Dokumentacja: [Compose file reference](https://docs.docker.com/reference/compose-file/), [Services: healthcheck and depends_on](https://docs.docker.com/reference/compose-file/services/), [docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/), [Interpolation and the .env file](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/), [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+
+Zadania:
+
+1. Job `build_images` w `.github/workflows/ci.yml`: macierz po `tasks-api` i `title-normalizer`, `docker build` dla każdego z jego folderu. Tylko buduje. Jego przebieg na `main` jest zielony.
+2. Plik `compose.yaml` w katalogu głównym repo: oba serwisy, każdy budowany ze swojego folderu, opublikowane porty 5000 i 5001. `docker compose up --build` uruchamia oba.
+3. `tasks-api` dociera do `title-normalizer` po nazwie serwisu. `POST /tasks` z tytułem `  buy   MILK ` zwraca `"title":"Buy MILK"` i `"normalized":true`. Błędny wynik jest cichy: zadanie powstaje, a `normalized` ma wartość `false`.
+4. Job `publish_images` w `ci.yml`: działa tylko przy pushu, nie przy pull requeście, po `build_images`. Dla obu serwisów wgrywa obraz do `ghcr.io/<owner>/<service>`, otagowany SHA commita. Przez pull request: po scaleniu przebieg na `main` publikuje. Znajdź paczkę. Strona Working with the Container registry pokazuje logowanie, build i push.
+5. Healthcheck dla `title-normalizer`, a `tasks-api` startuje dopiero, gdy `title-normalizer` jest zdrowy. `docker compose ps` pokazuje `healthy`.
+6. Job `smoke_test` w `ci.yml`: uruchom oba serwisy przez Compose, utwórz zadanie przez `POST /tasks`, zakończ job błędem, gdy `normalized` nie jest `true`, zatrzymaj serwisy.
+7. Przenieś dwa opublikowane porty i wartość `NORMALIZER_URL` z `compose.yaml` do pliku `.env`. `docker compose config` pokazuje ten sam wynik co wcześniej.
+
+### Spotkanie 6: ochrona main i skanowanie obrazów
+
+Ruleset na `main` może wymagać pull requestów, akceptacji i nazwanych checków oraz mieć listę bypass. Job skanujący sprawdza obraz w bazie znanych podatności i może zakończyć przebieg błędem; publikacja może na niego czekać. Akcję można przypiąć przez commit.
+
+Rulesetu nie ma w pliku. Ustaw go we własnym repo (Settings > Rules > Rulesets, New branch ruleset): dowolna nazwa, Enforcement status Active, cel: domyślny branch, lista bypass: Repository admin z Always allow, wymagany pull request z 1 akceptacją, wymagane checki `run_tests (tasks-api, 3.12)`, `run_tests (title-normalizer, 3.12)`, `build_images (tasks-api)` i `build_images (title-normalizer)`. Po pierwszym zielonym skanie dodaj `scan_images (tasks-api)` i `scan_images (title-normalizer)`. Enforcement status Disabled wyłącza ruleset. Ruleset wymaga publicznego repo na darmowym koncie. Repo utworzone z szablonu nie ma ustawień Pages: bez dwóch ustawień ze Spotkania 3 job `deploy` po scaleniu pull requesta jest czerwony.
+
+Dokumentacja: [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), [Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks), [Trivy Action README](https://github.com/aquasecurity/trivy-action#readme), [Trivy: container image](https://trivy.dev/docs/latest/guide/target/container_image/), [Trivy: filtering](https://trivy.dev/docs/latest/guide/configuration/filtering/).
+
+Zadania:
+
+1. Ruleset na `main` z ustawieniami powyżej. Otwórz pull request z dowolną zmianą, przeczytaj pole scalania i scal go przez bypass.
+2. Job `scan_images` po `build_images`: macierz po obu serwisach, skan Trivy każdego obrazu; skan kończy przebieg błędem, gdy znajdzie `CRITICAL` lub `HIGH` z dostępną poprawką (albo tylko `CRITICAL`, jeśli skan z `HIGH` jest czerwony). Akcja Trivy przypięta przez SHA commita wydania, które sprawdzisz. `publish_images` działa dopiero po `scan_images`. Zrób to w pull requeście, dodaj dwa checki `scan_images` do rulesetu, potem scal.
+3. Job `checks_passed`, który potrzebuje `run_tests`, `build_images` i `scan_images` i kończy się błędem, jeśli któryś z nich się nie powiódł. Wymagaj tej jednej nazwy w rulesecie.
+4. Przypnij pozostałe akcje w `ci.yml` przez pełny SHA commita, z wersją w komentarzu.
+5. Przeczytaj cały swój `ci.yml` i powiedz na głos, co robi każdy job.
+
 ### Plany na później
 
-- Docker Compose i publikowanie obrazów: oba serwisy z jednego pliku `compose.yaml`, docierające do siebie po nazwie serwisu, job CI `build_images`, publikowanie obrazu w rejestrze (`ghcr.io`). Dokumentacja: [Compose file reference](https://docs.docker.com/reference/compose-file/), [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-- Ochrona `main` i skanowanie obrazów: ruleset z wymaganymi pull requestami i checkami, job `scan_images` z Trivy, przypinanie akcji po commicie. Dokumentacja: [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), [Trivy Action README](https://github.com/aquasecurity/trivy-action#readme).
 - Porządek w zależnościach i repo: Dependabot, obraz bazowy przypięty po digeście, `CODEOWNERS`, szablon pull requesta, liniowa historia. Dokumentacja: [Dependabot options reference](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference), [About code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
 - Historia gita: branche, cherry-pick, squash merge i rebase. Dokumentacja: [Git Branching - Rebasing](https://git-scm.com/book/en/v2/Git-Branching-Rebasing).
 - Monitoring: metryki z aplikacji, Prometheus, Grafana. Dokumentacja: [Prometheus overview](https://prometheus.io/docs/introduction/overview/).
